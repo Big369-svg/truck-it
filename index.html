@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Coquihalla Haul 3D - BC Highway 5 Trucking Simulator</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background: #090d16; }
+        #canvas-container { position: fixed; inset: 0; z-index: 1; }
+        #hud {
+            position: fixed; inset: 0; z-index: 10; pointer-events: none;
+            display: flex; flex-direction: column; justify-content: space-between; padding: 18px;
+        }
+        .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 15px; }
+        .row.bottom { align-items: flex-end; }
+        .panel {
+            background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(245, 158, 11, 0.45);
+            border-left: 4px solid #f59e0b; border-radius: 6px; padding: 12px 16px;
+            color: #f8fafc; backdrop-filter: blur(6px); box-shadow: 0 6px 20px rgba(0,0,0,0.6);
+        }
+        .title { font-size: 0.72rem; font-weight: 800; letter-spacing: 1.4px; color: #fbbf24; margin-bottom: 5px; }
+        #cb-radio { font-size: 0.9rem; color: #e2e8f0; max-width: 390px; line-height: 1.35; }
+        .meters { display: flex; flex-direction: column; gap: 6px; min-width: 220px; border-left: 1px solid rgba(245,158,11,0.45); border-right: 4px solid #f59e0b; }
+        .meter-row { display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem; font-weight: 700; }
+        .bar-bg { width: 110px; height: 8px; background: #1e293b; border-radius: 4px; overflow: hidden; }
+        .bar-fill { height: 100%; transition: width 0.2s; }
+        #fatigue-bar { background: #38bdf8; width: 15%; }
+        #stress-bar { background: #f97316; width: 20%; }
+        #bac-bar { background: #ef4444; width: 0%; }
+        .dash-cluster { display: flex; gap: 14px; align-items: center; }
+        .speedo { font-size: 2.1rem; font-weight: 800; color: #fbbf24; text-align: center; min-width: 140px; }
+        .speedo small { font-size: 0.8rem; color: #94a3b8; }
+        .gear-box { font-size: 1.4rem; font-weight: 800; color: #34d399; border: 1px solid #34d399; padding: 4px 10px; border-radius: 4px; }
+        .controls { font-size: 0.78rem; color: #cbd5e1; line-height: 1.5; }
+        .controls strong { color: #fbbf24; background: #1e293b; padding: 1px 5px; border-radius: 3px; border: 1px solid #475569; }
+        #rest-prompt {
+            position: fixed; top: 22%; left: 50%; transform: translateX(-50%); z-index: 15;
+            background: rgba(6, 78, 59, 0.92); border: 2px solid #10b981; color: #ecfdf5;
+            padding: 12px 24px; border-radius: 8px; font-weight: 700; display: none; text-align: center;
+        }
+        #overlay {
+            position: fixed; inset: 0; background: rgba(9, 13, 22, 0.9); z-index: 30;
+            display: flex; justify-content: center; align-items: center; backdrop-filter: blur(8px);
+        }
+        .modal {
+            background: #111827; border: 1px solid #f59e0b; border-top: 5px solid #d97706;
+            border-radius: 10px; padding: 36px; max-width: 480px; text-align: center; color: #f8fafc;
+        }
+        .modal h1 { font-size: 1.85rem; color: #fbbf24; margin-bottom: 10px; letter-spacing: 1.5px; }
+        .modal p { font-size: 0.92rem; color: #94a3b8; margin-bottom: 24px; line-height: 1.5; }
+        button {
+            background: linear-gradient(135deg, #d97706, #b45309); color: #fff; border: none;
+            padding: 13px 32px; font-size: 1rem; font-weight: 700; border-radius: 6px; cursor: pointer;
+        }
+        button:hover { filter: brightness(1.12); }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+
+    <div id="rest-prompt">
+        <div>🌲 BC HWY 5 REST AREA — BRITTON CREEK / ZOPKIOS</div>
+        <div style="font-size:0.85rem; margin-top:4px; color:#a7f3d0;">
+            Stop truck (< 5 km/h): Press <strong>[B]</strong> Cold Beer (Off-Duty) | <strong>[R]</strong> Rest & Sober Up
+        </div>
+    </div>
+
+    <div id="hud">
+        <div class="row">
+            <div class="panel">
+                <div class="title">BC HWY 5 // COQUIHALLA DISPATCH (HOPE → KAMLOOPS)</div>
+                <div id="cb-radio">Breaker 1-9, heavy mountain grades ahead. Watch your Jake brake on the Summit.</div>
+                <div style="margin-top:8px; font-size:0.78rem; color:#38bdf8; font-weight:700;">
+                    DISTANCE TO KAMLOOPS: <span id="dist-val">185.0</span> KM &nbsp;|&nbsp; GRADE: <span id="grade-val">0%</span>
+                </div>
+            </div>
+
+            <div class="panel meters">
+                <div class="meter-row"><span>FATIGUE</span><div class="bar-bg"><div id="fatigue-bar" class="bar-fill"></div></div></div>
+                <div class="meter-row"><span>STRESS</span><div class="bar-bg"><div id="stress-bar" class="bar-fill"></div></div></div>
+                <div class="meter-row"><span>IMPAIRMENT</span><div class="bar-bg"><div id="bac-bar" class="bar-fill"></div></div></div>
+                <div class="meter-row"><span>CIGS LEFT</span><span id="cigs-val" style="color:#fbbf24;">20</span></div>
+            </div>
+        </div>
+
+        <div class="row bottom">
+            <div class="panel dash-cluster">
+                <div class="speedo"><span id="speed-val">0</span> <small>KM/H</small></div>
+                <div class="gear-box" id="gear-val">N</div>
+            </div>
+
+            <div class="panel controls">
+                <strong>W/S</strong> Throttle / Brake &nbsp;|&nbsp; <strong>A/D</strong> Steer &nbsp;|&nbsp; <strong>J</strong> Jake Brake &nbsp;|&nbsp; <strong>C</strong> Cam<br>
+                <strong>K</strong> Light Cigarette (-Stress) &nbsp;|&nbsp; <strong>B</strong> Drink Beer (Rest Stop) &nbsp;|&nbsp; <strong>R</strong> Sleep / Sober Up
+            </div>
+        </div>
+    </div>
+
+    <div id="overlay">
+        <div class="modal">
+            <h1>COQUIHALLA HAUL 3D</h1>
+            <p>Haul freight up British Columbia's legendary Highway 5 mountain pass. Manage steep grades with your engine brake, light a smoke to calm highway stress, and pull into rest stops to unwind—just don't drive impaired.</p>
+            <button id="start-btn">START ENGINE</button>
+        </div>
+    </div>
+
+    <script src="https://cloudflare.com"></script>
+    <script>
+    class CoquihallaWorld {
+        constructor(scene) {
+            this.scene = scene;
+            this.restStops = [];
+            this.setupLighting();
+            this.buildHighwayAndMountains();
+        }
+
+        setupLighting() {
+            this.scene.background = new THREE.Color(0x64748b);
+            this.scene.fog = new THREE.FogExp2(0x64748b, 0.0028);
+
+            const hemi = new THREE.HemisphereLight(0xe2e8f0, 0x1e293b, 0.85);
+            this.scene.add(hemi);
+
+            const sun = new THREE.DirectionalLight(0xfffbeb, 1.15);
+            sun.position.set(120, 220, 100);
+            sun.castShadow = true;
+            sun.shadow.mapSize.set(2048, 2048);
+            this.scene.add(sun);
+        }
+
+        getElevation(z) {
+            // Simulates climbing from Hope toward Coquihalla Summit (1,244m)
+            const dist = Math.abs(z);
+            return Math.sin(dist * 0.0018) * 38 + (dist * 0.015);
+        }
+
+        buildHighwayAndMountains() {
+            const roadLength = 6000;
+            const segments = 300;
+            const segLen = roadLength / segments;
+
+            const roadMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.85 });
+            const lineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+            const terrainMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.95 });
+            const rockMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9 });
+            const pineMat = new THREE.MeshStandardMaterial({ color: 0x064e3b, roughness: 0.85 });
+
+            for (let i = 0; i < segments; i++) {
+                const z = -i * segLen;
+                const y = this.getElevation(z);
+                const nextY = this.getElevation(z - segLen);
+                const slopeAngle = Math.atan2(nextY - y, segLen);
+
+                // 4-Lane BC Highway 5 Asphalt Segment
+                const road = new THREE.Mesh(new THREE.BoxGeometry(18, 0.5, segLen + 0.4), roadMat);
+                road.position.set(0, y, z - segLen / 2);
+                road.rotation.x = slopeAngle;
+                road.receiveShadow = true;
+                this.scene.add(road);
+
+                // Yellow Center Divider
+                const divider = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.55, segLen * 0.6), lineMat);
+                divider.position.set(0, y + 0.05, z - segLen / 2);
+                divider.rotation.x = slopeAngle;
+                this.scene.add(divider);
+
+                // Valley Floor & Cascade Mountain Peaks
+                const valley = new THREE.Mesh(new THREE.BoxGeometry(450, 1, segLen + 1), terrainMat);
+                valley.position.set(0, y - 0.6, z - segLen / 2);
+                valley.rotation.x = slopeAngle;
+                this.scene.add(valley);
+
+                if (i % 3 === 0) {
+                    [-1, 1].forEach(side => {
+                        const peakH = 75 + Math.random() * 110;
+                        const peak = new THREE.Mesh(new THREE.ConeGeometry(55, peakH, 5), rockMat);
+                        peak.position.set(side * (95 + Math.random() * 40), y + peakH / 2 - 5, z);
+                        this.scene.add(peak);
+
+                        // BC Douglas Fir / Pine Trees lining highway
+                        const tree = new THREE.Mesh(new THREE.ConeGeometry(3.2, 13, 6), pineMat);
+                        tree.position.set(side * (14 + Math.random() * 25), y + 6, z);
+                        this.scene.add(tree);
+                    });
+                }
+
+                // Rest Stops every ~900m (Britton Creek, Zopkios, Larson Hill)
+                if (i > 10 && i % 45 === 0) {
+                    this.createRestStop(y, z, slopeAngle);
+                }
+            }
+        }
+
+        createRestStop(y, z, slopeAngle) {
+            const pad = new THREE.Mesh(
+                new THREE.BoxGeometry(22, 0.52, 65),
+                new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 })
+            );
+            pad.position.set(19, y, z);
+            pad.rotation.x = slopeAngle;
+            this.scene.add(pad);
+
+            // Wooden Rest Stop Shelter & Sign
+            const cabin = new THREE.Mesh(
+                new THREE.BoxGeometry(7, 4.5, 10),
+                new THREE.MeshStandardMaterial({ color: 0x78350f })
+            );
+            cabin.position.set(26, y + 2.2, z);
+            this.scene.add(cabin);
+
+            const sign = new THREE.Mesh(
+                new THREE.BoxGeometry(0.4, 4, 5),
+                new THREE.MeshBasicMaterial({ color: 0x1d4ed8 })
+            );
+            sign.position.set(11.5, y + 2, z + 28);
+            this.scene.add(sign);
+
+            this.restStops.push({ x: 19, z: z, radius: 32 });
+        }
+    }
+    </script>
+    <script>
+    class SemiTruck {
+        constructor(scene) {
+            this.scene = scene;
+            this.group = new THREE.Group();
+            this.smokeParticles = [];
+            this.isSmoking = false;
+            this.smokeTimer = 0;
+
+            this.buildTractorAndTrailer();
+            this.scene.add(this.group);
+        }
+
+        buildTractorAndTrailer() {
+            const cabMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.5, roughness: 0.3 });
+            const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.15 });
+            const trailerMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+            const wheelMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.85 });
+
+            // Tractor Hood & Sleeper Cab
+            const hood = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.5, 2.8), cabMat);
+            hood.position.set(0, 1.35, -2.4);
+            this.group.add(hood);
+
+            const cab = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.7, 3.2), cabMat);
+            cab.position.set(0, 1.95, 0.5);
+            this.group.add(cab);
+
+            // Chrome Grille & Dual Exhaust Stacks
+            const grille = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.2, 0.15), chromeMat);
+            grille.position.set(0, 1.35, -3.82);
+            this.group.add(grille);
+
+            [-1.35, 1.35].forEach(x => {
+                const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 3.4, 8), chromeMat);
+                stack.position.set(x, 2.3, 2.0);
+                this.group.add(stack);
+            });
+
+            // 53-Foot Dry Van Freight Trailer
+            const trailer = new THREE.Mesh(new THREE.BoxGeometry(2.65, 3.3, 12.5), trailerMat);
+            trailer.position.set(0, 2.45, 8.8);
+            this.group.add(trailer);
+
+            // 18-Wheeler Axles
+            const wheelGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.4, 14);
+            const zPositions = [-2.8, 0.8, 2.0, 12.5, 13.8];
+            zPositions.forEach(z => {
+                [-1.25, 1.25].forEach(x => {
+                    const w = new THREE.Mesh(wheelGeo, wheelMat);
+                    w.rotation.z = Math.PI / 2;
+                    w.position.set(x, 0.55, z);
+                    this.group.add(w);
+                });
+            });
+
+            // In-Cab Lit Cigarette Glow & Smoke Emitter
+            this.cigGlow = new THREE.PointLight(0xff4500, 0, 2);
+            this.cigGlow.position.set(-0.6, 2.1, -0.5);
+            this.group.add(this.cigGlow);
+        }
+
+        lightCigarette() {
+            this.isSmoking = true;
+            this.smokeTimer = 18; // Lasts 18 seconds
+            this.cigGlow.intensity = 1.8;
+        }
+
+        updateSmoke(dt) {
+            if (this.isSmoking) {
+                this.smokeTimer -= dt;
+                if (Math.random() < 0.35) {
+                    const puff = new THREE.Mesh(
+                        new THREE.SphereGeometry(0.12, 6, 6),
+                        new THREE.MeshBasicMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.65 })
+                    );
+                    puff.position.copy(this.group.position).add(new THREE.Vector3(-1.35, 2.2, -0.5));
+                    this.scene.add(puff);
+                    this.smokeParticles.push({ mesh: puff, life: 1.4 });
+                }
+                if (this.smokeTimer <= 0) {
+                    this.isSmoking = false;
+                    this.cigGlow.intensity = 0;
+                }
+            }
+
+            for (let i = this.smokeParticles.length - 1; i >= 0; i--) {
+                const p = this.smokeParticles[i];
+                p.life -= dt;
+                p.mesh.position.y += dt * 1.4;
+                p.mesh.position.x -= dt * 0.6;
+                p.mesh.scale.addScalar(dt * 1.5);
+                p.mesh.material.opacity = Math.max(0, p.life * 0.45);
+                if (p.life <= 0) {
+                    this.scene.remove(p.mesh);
+                    this.smokeParticles.splice(i, 1);
+                }
+            }
+        }
+    }
+    </script>
+    <script>
+    class Highway5Simulator {
+        constructor() {
+            this.scene = new THREE.Scene();
+            this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 800);
+            this.renderer = new THREE.WebGLRenderer({ antialias: true });
+            this.renderer.setSize(window.innerWidth, window.innerHeight);
+            document.getElementById('canvas-container').appendChild(this.renderer.domElement);
+
+            this.world = new CoquihallaWorld(this.scene);
+            this.truck = new SemiTruck(this.scene);
+            this.truck.group.position.set(4.2, 0.25, -10);
+
+            this.speed = 0;
+            this.fatigue = 15;
+            this.stress = 20;
+            this.impairment = 0;
+            this.cigs = 20;
+            this.jakeBrake = false;
+            this.camMode = 0;
+            this.running = false;
+            this.keys = {};
+            this.clock = new THREE.Clock();
+
+            this.bindInputs();
+            this.loop();
+        }
+
+        setRadio(msg) {
+            document.getElementById('cb-radio').textContent = msg;
+        }
+
+        inRestStop() {
+            const pos = this.truck.group.position;
+            return this.world.restStops.some(r => Math.hypot(pos.x - r.x, pos.z - r.z) < r.radius);
+        }
+
+        bindInputs() {
+            window.addEventListener('keydown', e => {
+                this.keys[e.code] = true;
+                if (!this.running) return;
+
+                if (e.code === 'KeyC') this.camMode = (this.camMode + 1) % 2;
+                if (e.code === 'KeyJ') {
+                    this.jakeBrake = !this.jakeBrake;
+                    this.setRadio(this.jakeBrake ? 'Jake Brake ENGAGED for steep downgrade.' : 'Jake Brake OFF.');
+                }
+                if (e.code === 'KeyK') {
+                    if (this.cigs > 0 && !this.truck.isSmoking) {
+                        this.cigs--;
+                        this.stress = Math.max(0, this.stress - 22);
+                        this.truck.lightCigarette();
+                        document.getElementById('cigs-val').textContent = this.cigs;
+                        this.setRadio('Lit a smoke. Highway stress lowered.');
+                    }
+                }
+                if (e.code === 'KeyB') {
+                    if (this.inRestStop() && Math.abs(this.speed) < 0.05) {
+                        this.impairment = Math.min(100, this.impairment + 30);
+                        this.stress = Math.max(0, this.stress - 35);
+                        this.setRadio('Cracked a cold BC lager at the rest stop. Press [R] to sleep it off before driving!');
+                    } else {
+                        this.setRadio('Pull into a designated Hwy 5 Rest Stop and come to a full stop before drinking!');
+                    }
+                }
+                if (e.code === 'KeyR') {
+                    if (this.inRestStop() && Math.abs(this.speed) < 0.05) {
+                        this.fatigue = 0;
+                        this.impairment = 0;
+                        this.setRadio('Rested in the sleeper berth. Fatigue & impairment cleared—safe to roll!');
+                    } else {
+                        this.setRadio('You must park inside a Rest Stop bay to sleep.');
+                    }
+                }
+            });
+
+            window.addEventListener('keyup', e => this.keys[e.code] = false);
+            window.addEventListener('resize', () => {
+                this.camera.aspect = window.innerWidth / window.innerHeight;
+                this.camera.updateProjectionMatrix();
+                this.renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+            document.getElementById('start-btn').addEventListener('click', () => {
+                document.getElementById('overlay').style.display = 'none';
+                this.running = true;
+            });
+        }
+
+        update(dt, time) {
+            if (!this.running) return;
+
+            const pos = this.truck.group.position;
+            const yNow = this.world.getElevation(pos.z);
+            const yAhead = this.world.getElevation(pos.z - 2);
+            const grade = (yAhead - yNow) / 2;
+
+            // Heavy Diesel Torque & Gravity on Coquihalla Grades
+            if (this.keys['KeyW']) this.speed = Math.min(this.speed + 0.014, 1.35);
+            else if (this.keys['KeyS']) this.speed = Math.max(this.speed - 0.025, -0.35);
+            else this.speed *= this.jakeBrake ? 0.965 : 0.992;
+
+            this.speed -= grade * 0.012; // Gravity pulls back uphill, pushes downhill
+
+            // Steering + Realistic Impairment Sway Warning
+            let steer = 0;
+            if (this.keys['KeyA']) steer += 0.022;
+            if (this.keys['KeyD']) steer -= 0.022;
+            if (this.impairment > 0 && Math.abs(this.speed) > 0.1) {
+                steer += Math.sin(time * 2.5) * (this.impairment / 100) * 0.028;
+                if (Math.random() < 0.01) this.setRadio('WARNING: Driving impaired on Hwy 5! Pull over and press [R] to sleep!');
+            }
+
+            if (Math.abs(this.speed) > 0.01) {
+                this.truck.group.rotation.y += steer * (this.speed >= 0 ? 1 : -1);
+            }
+
+            pos.x = THREE.MathUtils.clamp(pos.x - Math.sin(this.truck.group.rotation.y) * this.speed, -8, 28);
+            pos.z -= Math.cos(this.truck.group.rotation.y) * this.speed;
+            pos.y = this.world.getElevation(pos.z) + 0.25;
+            this.truck.group.rotation.x = Math.atan2(yAhead - yNow, 2);
+
+            // Fatigue & Stress Accumulation
+            this.fatigue = Math.min(100, this.fatigue + dt * 0.45);
+            this.stress = Math.min(100, this.stress + dt * (Math.abs(grade) > 0.04 ? 0.6 : 0.2));
+
+            // Rest Stop Proximity Prompt
+            document.getElementById('rest-prompt').style.display = this.inRestStop() ? 'block' : 'none';
+
+            // Update HUD
+            const kmh = Math.round(Math.abs(this.speed) * 90);
+            document.getElementById('speed-val').textContent = kmh;
+            document.getElementById('gear-val').textContent = this.speed < -0.02 ? 'R' : (kmh === 0 ? 'N' : Math.min(18, Math.ceil(kmh / 6.5)));
+            document.getElementById('grade-val').textContent = Math.round(grade * 100) + '%';
+            document.getElementById('dist-val').textContent = Math.max(0, (185 - Math.abs(pos.z) * 0.03)).toFixed(1);
+
+            document.getElementById('fatigue-bar').style.width = this.fatigue + '%';
+            document.getElementById('stress-bar').style.width = this.stress + '%';
+            document.getElementById('bac-bar').style.width = this.impairment + '%';
+
+            this.truck.updateSmoke(dt);
+
+            // Camera (Chase vs Cab Driver View)
+            if (this.camMode === 0) {
+                const offset = new THREE.Vector3(0, 6.5, 18).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.truck.group.rotation.y);
+                this.camera.position.lerp(pos.clone().add(offset), 0.15);
+                this.camera.lookAt(pos.clone().add(new THREE.Vector3(0, 2.5, 0)));
+            } else {
+                const cabOffset = new THREE.Vector3(-0.65, 2.55, -0.6).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.truck.group.rotation.y);
+                this.camera.position.copy(pos).add(cabOffset);
+                const look = new THREE.Vector3(-0.65, 2.3, -25).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.truck.group.rotation.y);
+                this.camera.lookAt(pos.clone().add(look));
+            }
+        }
+
+        loop() {
+            requestAnimationFrame(() => this.loop());
+            const dt = this.clock.getDelta();
+            const time = this.clock.getElapsedTime();
+            this.update(dt, time);
+            this.renderer.render(this.scene, this.camera);
+        }
+    }
+
+    window.addEventListener('DOMContentLoaded', () => new Highway5Simulator());
+    </script>
+</body>
+</html>
